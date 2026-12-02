@@ -6,8 +6,8 @@ The guide starts with a quick start and advice on making recordings, then walks 
 
 ### Quick start
 
-1.  Open WAV files of one recording type: click the file box or drag the files onto it (hold Ctrl or Shift to select several). Names like violin6_before_semitones_replicate1.wav, violin6_before_semitones_replicate2.wav and violin6_after_semitones_replicate1.wav work best: the recording type is recognised from the name, and the takes of one instrument and condition are grouped automatically. No recordings yet? Click one of the example links below the file box.
-    Or record directly: choose the microphone, name the take (for example violin6_before_glissando), press Record and Stop, and repeat for each replicate (section 2.1a).
+1.  Record directly: choose the microphone, name the take (for example violin6_before_glissando), press Record, wait out the five-second count-in and play, then press Stop and keep or redo the take. Repeat for each replicate (section 2.1a).
+    Or open WAV files of one recording type with **Open WAV files…**, or by dragging them anywhere onto the page (hold Ctrl or Shift to select several). Names like violin6_before_semitones_replicate1.wav, violin6_before_semitones_replicate2.wav and violin6_after_semitones_replicate1.wav work best: the recording type is recognised from the name, and the takes of one instrument and condition are grouped automatically. No recordings yet? Click one of the example links in the Recordings box.
 2.  Check the recording type (bowed or bridge taps) and read any messages that appear.
 3.  Look at the individual spectra, then switch Compare to Group mean or Difference (B − A) to compare groups.
 4.  Read the box below the plot: it warns when the recordings cover different pitch ranges or differ in tuning.
@@ -50,7 +50,9 @@ For a better estimate of the total sound output, Curtin (following Schleske) rec
 
 #### 2.1 Opening files and recording type
 
-Open one recording type at a time: all files open at once are analysed as the same type. The type, chosen in the Recordings section below the file box, selects the analysis window and sets suitable defaults:
+The Recordings box offers three ways to start: record from a microphone (section 2.1a), **Open WAV files…** for recordings you already have, or an example set. Files can also be dragged anywhere onto the page.
+
+Open one recording type at a time: all files open at once are analysed as the same type. The type, chosen in the Recordings section, selects the analysis window and sets suitable defaults:
 
 - **Bowed strings** (glissandi, scales, semitones, musical passages): Hann window, quiet-frame gate on, 1/12-octave smoothing, pitch tracking and a tuning check. Glissandi are preferred, because a slow slide excites all frequencies rather than only the notes of a scale. For scales and musical passages the spectrum peaks are the played notes; compare recordings of the same passage.
 - **Bridge taps:** exponential window on each detected tap, 1/24-octave smoothing and a mode-damping table (section 2.8).
@@ -59,16 +61,17 @@ Glissandi are recognised automatically, from a keyword in the file name (glissan
 
 If every file name contains a keyword for one type as a separate word (for example glissando, scale, semitones, passage, excerpt or music for bowed recordings, and taps or impact for taps, or short forms such as semi, glis, tap or imp, as in violin6_taps_replicate1.wav), the type is set automatically and a message says so; if the names suggest both types, a warning is shown. Opening a new set of files returns all settings to their defaults, so adjust them after opening the files.
 
-**Example recordings.** The links below the file box load example recordings to try the app with: glissandi (two takes before and two after an adjustment) and bridge taps. With the glissando examples, switch Compare to Group mean to see each condition's two takes averaged with an error band, then to Difference (B − A) to see what the adjustment changed; the note-level view shows the same comparison along the pitch of the slide.
+**Example recordings.** The links at the foot of the Recordings box load example recordings to try the app with: glissandi (two takes before and two after an adjustment) and bridge taps. With the glissando examples, switch Compare to Group mean to see each condition's two takes averaged with an error band, then to Difference (B − A) to see what the adjustment changed; the note-level view shows the same comparison along the pitch of the slide.
 
 #### 2.1a Recording with a microphone
 
-The Record section in the Recordings box records from a microphone, so you can make and compare recordings without another program.
+The Record section at the top of the Recordings box records from a microphone, so you can make and compare recordings without another program.
 
 1. Choose the **microphone** from the list (the system default is used otherwise). The list shows device names once the browser has been given permission to use the microphone, which it asks for the first time you press Record. Your choice is remembered.
 2. Type a **name** for the take, such as violin6_before_glissando. The app adds a replicate number (_1, _2, …), so repeated takes with the same name are grouped automatically as replicates (section 2.3), and the recording type is recognised from the name as for opened files.
-3. Press **Record**, play, then press **Stop**. While recording, the meter shows the level and the peak in dBFS; it turns red if the signal reaches full scale (clipping). If it does, lower the input level in your system's sound settings and record again. Aim for peaks around −6 dBFS (section 1).
-4. The recording is added to the open files, with the settings you have already chosen. The first recording starts a new set, using the recording type selected above the Record button. Recordings can be mixed with opened files.
+3. Press **Record**. The microphone opens and a **five-second count-in** runs before anything is kept, which is time to put the instrument up, damp the strings for taps, or step back to the microphone. The meter is already live during the count-in, so this is the moment to check the level; press Cancel to stop before the recording starts. Aim for peaks around −6 dBFS (section 1); the meter turns red if the signal reaches full scale (clipping), in which case lower the input level in your system's sound settings.
+4. Play, then press **Stop**. The take is not analysed yet: **Keep** adds it to the open files, **Record again** throws it away and starts a new count-in, and **Discard** drops it without recording again. The ▶ button plays the take back first, and the panel shows its length, its peak level and the file name it would be given; the name can still be edited before keeping it.
+5. A kept recording joins the open files, with the settings you have already chosen. The first one starts a new set, using the recording type selected below. Recordings can be mixed with opened files.
 
 Recordings are made as 24-bit mono WAV at the sound card's sample rate, with the browser's echo cancellation, noise suppression and automatic gain control switched off because they change the spectrum (a message appears if a browser ignores this). They are kept in the browser only until the page is closed or a new set of files is opened, so save the ones you want to keep: the **save button** (↓) beside a recorded file's name writes it as a WAV file (see 2.10). The input level and any gain applied by the sound card or the operating system are not known to the app, so levels from different sessions are comparable only if the microphone, its position and the system level are unchanged.
 
@@ -118,7 +121,7 @@ Where bands are too narrow for their values to fit (the low Bark bands on a line
 
 #### 2.6 Resonance regions
 
-The plot always shades typical frequency ranges of the violin's signature modes and response features, as used by the ObieApp of the Oberlin violin acoustics workshop: A0 (the Helmholtz air mode, 264–290 Hz), CBR (380–420 Hz, usually a weak radiator), B1− (393–470 Hz), B1+ (473–593 Hz), the transition hill (800–1,300 Hz), the bridge hill (1,750–3,000 Hz) and the upper hill (3,000–7,000 Hz). The ranges vary between instruments, which is why CBR and B1− overlap; for background on the modes, see Woodhouse (2014). They come from bridge-admittance and radiation measurements: in a recording of a played violin they appear only as the envelope that strengthens harmonics falling near them, not as peaks of their own.
+The plot always shades typical frequency ranges of the violin's signature modes and response features: A0 (the Helmholtz air mode, 260–290 Hz), CBR (390–425 Hz, usually a weak radiator), B1− (430–480 Hz), B1+ (510–580 Hz), C4 (600–700 Hz), the transition hill (800–1,300 Hz), the bridge hill (1,750–2,950 Hz) and the upper hill (3,000–7,000 Hz). The bands are drawn as a guide only: nothing in the analysis uses them, and the mode-damping table (section 2.8) searches its own, wider ranges. The ranges vary between instruments, so a mode on a particular violin may sit outside the band drawn for it; for background on the modes, see Woodhouse (2014). They come from bridge-admittance and radiation measurements: in a recording of a played violin they appear only as the envelope that strengthens harmonics falling near them, not as peaks of their own.
 
 #### 2.7 The pitch box: pitch range and tuning
 
@@ -138,7 +141,7 @@ The tuning check uses only held notes: at least 0.24 s on one pitch, with a drif
 
 #### 2.8 Mode damping (taps)
 
-For tap recordings, a table below the plot gives, in separate columns for each mode, the frequency, Q and damping ratio of the A0, B1− and B1+ modes in each visible file, and group means when a group has several files. Q is the peak frequency divided by the peak's width 3 dB below its top (its half-power bandwidth); a higher Q means a sharper, less damped resonance. The damping ratio is 1/(2Q). Each mode is taken as the highest peak within its resonance-region range (section 2.6).
+For tap recordings, a table below the plot gives, in separate columns for each mode, the frequency, Q and damping ratio of the A0, B1− and B1+ modes in each visible file, and group means when a group has several files. Q is the peak frequency divided by the peak's width 3 dB below its top (its half-power bandwidth); a higher Q means a sharper, less damped resonance. The damping ratio is 1/(2Q). Each mode is taken as the highest peak within its own search range: A0 264–290 Hz, B1− 393–470 Hz and B1+ 473–593 Hz. These are wider than the shaded bands on the plot (section 2.6), which are drawn to mark typical ranges rather than to set the measurement, so a mode lying a little outside its band is still measured.
 
 No force sensor is needed: damping depends on the width of a peak, not its height, and the spectrum of a tap is smooth across a mode's few hertz. So unlike the levels, the frequencies and Q values are not just relative to other recordings. They do depend on how the instrument is held or supported, which adds damping of its own, so compare only recordings made with the same mounting.
 

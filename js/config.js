@@ -58,15 +58,19 @@ export const BAND_SETS = {
   zones:   { cfg: zonesCfg,   name: "Bark violin zones 1–7 (200–7080 Hz)" },
 };
 
-// Signature-mode and feature ranges, as used by the ObieApp (Oberlin workshop)
+// Signature-mode and feature ranges shaded on the plot. These are for display only: the
+// damping table searches DAMPING_RANGES below, so editing a band here changes what is drawn
+// and nothing that is measured.
 export const REGIONS = [
-  { label: "A0",              xmin: 264,  xmax: 290,  alpha: 0.12, row: 1, italic: false },
-  { label: "CBR",             xmin: 380,  xmax: 420,  alpha: 0.06, row: 2, italic: false },
-  { label: "B1−",             xmin: 393,  xmax: 470,  alpha: 0.12, row: 1, italic: false },
-  { label: "B1+",             xmin: 473,  xmax: 593,  alpha: 0.12, row: 2, italic: false },
-  { label: "Transition hill", xmin: 800,  xmax: 1300, alpha: 0.05, row: 1, italic: true },
-  { label: "Bridge hill",     xmin: 1750, xmax: 3000, alpha: 0.08, row: 1, italic: true },
-  { label: "Upper hill",      xmin: 3000, xmax: 7000, alpha: 0.04, row: 1, italic: true },
+// rank: which label gives way when two are too close to sit side by side (lower wins)
+  { label: "A0",              xmin: 260,  xmax: 290,  alpha: 0.12, rank: 1, italic: false },
+  { label: "CBR",             xmin: 390,  xmax: 425,  alpha: 0.06, rank: 3, italic: false },
+  { label: "B1−",             xmin: 430,  xmax: 480,  alpha: 0.12, rank: 1, italic: false },
+  { label: "B1+",             xmin: 510,  xmax: 580,  alpha: 0.12, rank: 1, italic: false },
+  { label: "C4",              xmin: 600,  xmax: 700,  alpha: 0.12, rank: 2, italic: false },
+  { label: "Transition hill", xmin: 800,  xmax: 1300, alpha: 0.05, rank: 2, italic: true },
+  { label: "Bridge hill",     xmin: 1750, xmax: 2950, alpha: 0.08, rank: 2, italic: true },
+  { label: "Upper hill",      xmin: 3000, xmax: 7000, alpha: 0.04, rank: 2, italic: true },
 ];
 
 // Two recording types: bowed strings (glissandi, scales, semitones, musical passages;
@@ -104,4 +108,14 @@ export const TUNE_SPREAD_WARN = 15;  // warn when note-to-note scatter exceeds (
 export const TUNE_SPREAD_MAX = 25;   // above this an average offset is "unclear"
 
 export const DAMPING_MODES = ["A0", "B1−", "B1+"];
+// Where the damping table looks for each mode's peak. Kept apart from the shaded REGIONS so
+// that the bands on the plot can be redrawn without moving the measurement, and wider than
+// them so a mode lying outside its typical band is still found. The R app's regions_cfg
+// holds the same ranges; tests/fixtures/reference.json is generated from it, so these two
+// must be changed together (see tests/README.md).
+export const DAMPING_RANGES = {
+  "A0":  { xmin: 264, xmax: 290 },
+  "B1−": { xmin: 393, xmax: 470 },
+  "B1+": { xmin: 473, xmax: 593 },
+};
 export const Q_STRING = 100;         // above this Q a peak is flagged as a likely string

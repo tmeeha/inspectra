@@ -13,6 +13,38 @@ const GRID = "#e5e5e5", AXIS = "#8c8c8c", TXT = "#262626", SUB = "#595959";
 const BG = "#ffffff", LABEL = "#4d4d4d", ZERO = "#666666";
 const REGION = (a) => `rgba(102,102,102,${a})`;
 const SKIP = { hoverinfo: "skip", showlegend: false };
+// ---- Region labels -----------------------------------------------------------------
+// They all sit on one line, and at the full 180–7080 Hz view the signature modes are
+// crowded into the left third, so neighbours are nudged apart rather than dropped: a label
+// may sit slightly off its band's centre, but every band keeps its name.
+
+// Rough rendered width at the 12 px label font. Caps and digits are much wider than
+// lower case, so "CBR" and "Bridge hill" cannot share one average.
+const labelPx = (s) => [...s].reduce((w, ch) => w + (ch === " " ? 3.5 : /[a-z]/.test(ch) ? 5.5 : 8), 0);
+const LABEL_PAD = 7;                     // clear space to leave between two labels (px)
+
+// Where each region's label goes, in data coordinates, given the axis width in pixels.
+// Returns [{ i, x }] for the regions that fit, in frequency order.
+function regionLabelPos(regs, xr, lin, axisPx) {
+  const frac = (v) => (lin ? (v - xr[0]) / (xr[1] - xr[0]) : Math.log(v / xr[0]) / Math.log(xr[1] / xr[0]));
+  const unfrac = (f) => (lin ? xr[0] + f * (xr[1] - xr[0]) : xr[0] * Math.pow(xr[1] / xr[0], f));
+  const v = regs.map((r, i) => ({ i, rank: r.rank, p: frac(xMid(r.xmin, r.xmax, lin)), h: (labelPx(r.label) + LABEL_PAD) / 2 / axisPx }))
+    .filter((d) => d.p >= 0 && d.p <= 1)
+    .sort((a, b) => a.p - b.p);
+  // only when the names cannot all fit side by side does the least important give way
+  while (v.length > 1 && v.reduce((s, d) => s + 2 * d.h, 0) > 1) {
+    let worst = 0;
+    v.forEach((d, k) => { if (d.rank > v[worst].rank) worst = k; });
+    v.splice(worst, 1);
+  }
+  if (!v.length) return [];
+  // push neighbours apart from the left, then back in from the right edge
+  for (let k = 1; k < v.length; k++) v[k].p = Math.max(v[k].p, v[k - 1].p + v[k - 1].h + v[k].h);
+  v[v.length - 1].p = Math.min(v[v.length - 1].p, 1 - v[v.length - 1].h);
+  for (let k = v.length - 2; k >= 0; k--) v[k].p = Math.min(v[k].p, v[k + 1].p - v[k].h - v[k + 1].h);
+  v[0].p = Math.max(v[0].p, v[0].h);
+  return v.map((d) => ({ i: d.i, x: unfrac(d.p) }));
+}
 
 const finite = (v) => Number.isFinite(v);
 const maxOf = (a) => a.reduce((m, v) => (finite(v) && v > m ? v : m), -Infinity);
@@ -254,12 +286,10 @@ export function spectrumFigure(c, { width, height }) {
   }
   // region names
   if (c.showReg) {
-    const rx = REGIONS.map((r) => xMid(r.xmin, r.xmax, lin));
-    const keep = thinLabels(rx, REGIONS.map((r) => r.row), xr, lin);
-    const idx = REGIONS.map((_, i) => i).filter((i) => keep[i]);
-    data.push({ ...SKIP, type: "scatter", mode: "text", x: idx.map((i) => rx[i]),
-      y: idx.map((i) => dataHi - (yHi - yLo) * (REGIONS[i].row === 1 ? 0.03 : 0.07)),
-      text: idx.map((i) => (REGIONS[i].italic ? `<i>${REGIONS[i].label}</i>` : REGIONS[i].label)),
+    const lab = regionLabelPos(REGIONS, xr, lin, Math.max(200, width - ml - mr));
+    data.push({ ...SKIP, type: "scatter", mode: "text", x: lab.map((d) => d.x),
+      y: lab.map(() => dataHi - (yHi - yLo) * 0.03),
+      text: lab.map((d) => (REGIONS[d.i].italic ? `<i>${REGIONS[d.i].label}</i>` : REGIONS[d.i].label)),
       textfont: { size: 12, color: LABEL } });
   }
 
@@ -328,6 +358,7 @@ export function noteFigure(c, { width, height }) {
   const xlab = !c.xZoom ? (lin ? "Played frequency (Hz, linear scale)" : "Played frequency (Hz, log scale; open-string notes and octaves marked)")
     : `Played frequency (Hz, ${lin ? "linear" : "log"} scale) — zoomed to ${xr[0].toFixed(0)}–${xr[1].toFixed(0)} Hz`;
 
+  const ml = 72, mr = 24;              // fixed margins, needed early to place the region labels
   const data = [];
   if (c.showReg) {
     const rg = REGIONS.filter((r) => r.xmax < 2500);
@@ -335,11 +366,10 @@ export function noteFigure(c, { width, height }) {
       data.push({ ...SKIP, type: "scatter", mode: "lines", x: [r.xmin, r.xmax, r.xmax, r.xmin, r.xmin], y: [yLo, yLo, yHi, yHi, yLo],
         fill: "toself", fillcolor: REGION(r.alpha), line: { width: 0 } });
     }
-    const rx = rg.map((r) => xMid(r.xmin, r.xmax, lin)), keep = thinLabels(rx, rg.map((r) => r.row), xr, lin);
-    const idx = rg.map((_, i) => i).filter((i) => keep[i]);
-    data.push({ ...SKIP, type: "scatter", mode: "text", x: idx.map((i) => rx[i]),
-      y: idx.map((i) => ylim[1] - (ylim[1] - ylim[0]) * (rg[i].row === 1 ? 0.03 : 0.08)),
-      text: idx.map((i) => (rg[i].italic ? `<i>${rg[i].label}</i>` : rg[i].label)), textfont: { size: 12, color: LABEL } });
+    const lab = regionLabelPos(rg, xr, lin, Math.max(200, width - ml - mr));
+    data.push({ ...SKIP, type: "scatter", mode: "text", x: lab.map((d) => d.x),
+      y: lab.map(() => ylim[1] - (ylim[1] - ylim[0]) * 0.03),
+      text: lab.map((d) => (rg[d.i].italic ? `<i>${rg[d.i].label}</i>` : rg[d.i].label)), textfont: { size: 12, color: LABEL } });
   }
   const XL = 50, XH = 5000;
   if (mode === "diff") data.push({ ...SKIP, type: "scatter", mode: "lines", x: [XL, XH], y: [0, 0], line: { color: ZERO, width: 1, dash: "dash" } });
@@ -354,7 +384,7 @@ export function noteFigure(c, { width, height }) {
 
   const lRows = legendRows(mode === "diff" ? [] : lv, width - 120);
   const tx = texts(width, ttl, subtitle, cap);
-  const mt = tx.mt, ml = 72, mr = 24;
+  const mt = tx.mt;
   const mb = 62 + lRows * 21 + tx.capPx + 6;
   const plotH = height - mt - mb;
   const xt = xTicks(xr, lin, 3, NOTE_NOTES);

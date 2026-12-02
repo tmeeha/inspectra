@@ -96,16 +96,10 @@ select:focus, input[type="text"]:focus { outline: 2px solid var(--accent-soft); 
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .cal-row { align-items: center; gap: 12px; }
 
-/* ---- Drop zone ---------------------------------------------------------------- */
-.dropzone {
-  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; cursor: pointer;
-  border: 1.5px dashed #d2bfa8; border-radius: 9px; padding: 14px 10px; background: var(--tint); transition: background .15s, border-color .15s;
-}
-.dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-soft); }
-.dropzone input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.dropzone svg { width: 26px; height: 26px; color: var(--accent); }
-.dz-title { font-weight: 600; }
-.dz-sub { font-size: 12px; color: var(--muted); }
+/* ---- Open files --------------------------------------------------------------- */
+#file-btn { display: inline-flex; align-items: center; gap: 6px; }
+#file-btn svg { width: 15px; height: 15px; color: var(--accent); flex: none; }
+#file-btn:hover svg { color: inherit; }
 
 /* ---- Analysis settings -------------------------------------------------------- */
 .card-title { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -219,6 +213,10 @@ table.bands .swatch { display: inline-block; width: 10px; height: 3px; border-ra
 .save-btn { margin-left: auto; }
 .btn.recording { background: #b3261e; border-color: #b3261e; color: #fff; }
 .btn.recording:hover { color: #fff; filter: brightness(1.1); }
+.btn.counting { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.rec-review { display: flex; flex-direction: column; gap: 7px; border: 1px solid var(--accent); border-radius: 8px; background: var(--tint); padding: 9px 10px; }
+.rec-review-row { align-items: center; }
+#rec-review-info.warn { color: #b3261e; }
 .meter { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; margin-top: 6px; }
 .meter > div { height: 100%; width: 0; background: var(--accent); transition: width .08s linear; }
 .meter.clip > div { background: #b3261e; }

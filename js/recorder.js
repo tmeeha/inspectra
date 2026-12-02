@@ -49,9 +49,11 @@ export function encodeWav24(x, fs) {
 }
 
 export class Recorder {
-  // onLevel(peak 0..1, clippedSoFar: boolean), onFull(): called when maxSamples is reached
-  constructor({ maxSamples, onLevel, onFull }) {
-    Object.assign(this, { maxSamples, onLevel, onFull, chunks: [], samples: 0, clipped: false, peak: 0 });
+  // onLevel(peak 0..1, clippedSoFar: boolean), onFull(): called when maxSamples is reached.
+  // armed: open the microphone and report levels but keep nothing until go() is called,
+  // which is how the count-in works: the meter is live while the player gets ready.
+  constructor({ maxSamples, onLevel, onFull, armed = false }) {
+    Object.assign(this, { maxSamples, onLevel, onFull, armed, chunks: [], samples: 0, clipped: false, peak: 0 });
   }
 
   // deviceId: a microphone chosen from the list, or "" for the system default
@@ -73,19 +75,36 @@ export class Recorder {
       this.mute = this.ctx.createGain(); this.mute.gain.value = 0;      // keeps the graph running, no monitoring
       this.src.connect(this.node); this.node.connect(this.mute); this.mute.connect(this.ctx.destination);
       this.fs = this.ctx.sampleRate;
-      this.node.port.onmessage = (e) => {
-        if (this.done) return;
-        const { chunk, peak } = e.data;
-        this.chunks.push(chunk); this.samples += chunk.length;
-        if (peak > this.peak) this.peak = peak;
-        if (peak >= 0.999) this.clipped = true;
-        this.onLevel?.(peak, this.clipped);
-        if (this.samples >= this.maxSamples) this.onFull?.();
-      };
+      this.node.port.onmessage = (e) => this.onChunk(e.data.chunk, e.data.peak);
     } catch (e) { this.release(); throw e; }
     // report anything the browser did not honour
     const s = this.stream.getAudioTracks()[0]?.getSettings?.() ?? {};
     return { processing: !!(s.echoCancellation || s.noiseSuppression || s.autoGainControl), label: this.stream.getAudioTracks()[0]?.label ?? "" };
+  }
+
+  // One block of samples from the worklet, with its peak. Kept apart from the audio graph
+  // so that the arming, clipping and limit logic can be tested without a microphone.
+  onChunk(chunk, peak) {
+    if (this.done) return;
+    if (this.armed) { this.onLevel?.(peak, peak >= 0.999); return; }   // count-in: level only, nothing kept
+    this.chunks.push(chunk); this.samples += chunk.length;
+    if (peak > this.peak) this.peak = peak;
+    if (peak >= 0.999) this.clipped = true;
+    this.onLevel?.(peak, this.clipped);
+    if (this.samples >= this.maxSamples) this.onFull?.();
+  }
+
+  // Ends the count-in: from here samples are kept, and the levels seen while arming are forgotten
+  go() {
+    this.chunks = []; this.samples = 0; this.peak = 0; this.clipped = false;
+    this.armed = false;
+  }
+
+  // Stops without producing a recording (the count-in was cancelled)
+  cancel() {
+    this.done = true;
+    this.release();
+    this.chunks = [];
   }
 
   release() {
