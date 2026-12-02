@@ -3,7 +3,7 @@
 // normalised/smoothed curves, note-level data, the pitch box and the damping table.
 
 import {
-  F_MIN, F_MAX, REF_FS, B12, BAND_SETS, REC_KEYWORDS, GLIS_KEYWORD, REGIONS, DAMPING_MODES, Q_STRING,
+  F_MIN, F_MAX, REF_FS, B12, BAND_SETS, REC_KEYWORDS, GLIS_KEYWORD, DAMPING_MODES, DAMPING_RANGES, Q_STRING,
   TUNE_WARN, TUNE_SPREAD_WARN, TUNE_SPREAD_MAX, ZONE_NAMES,
 } from "./config.js";
 import {
@@ -386,15 +386,14 @@ export function pitchBox({ tracks, a, glis, restrict, ci, raw }) {
 
 // ---- Mode damping (taps) --------------------------------------------------------
 export function dampingRows(a, raw, endDb) {
-  const md = DAMPING_MODES.map((m) => REGIONS.find((r) => r.label === m));
   const rows = [];
   a.names.forEach((fn, i) => {
     const r = raw.get(fn);
     if (!r) return;
-    md.forEach((m) => {
-      const d = modeDamping(r.freq, r.pow, r.df, m.xmin, m.xmax, endDb);
-      rows.push({ file: fn, group: a.grp[i], mode: m.label, ...d });
-    });
+    for (const mode of DAMPING_MODES) {
+      const { xmin, xmax } = DAMPING_RANGES[mode];            // not the shaded bands: see config.js
+      rows.push({ file: fn, group: a.grp[i], mode, ...modeDamping(r.freq, r.pow, r.df, xmin, xmax, endDb) });
+    }
   });
   return rows;
 }

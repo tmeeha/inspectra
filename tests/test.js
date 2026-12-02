@@ -2,13 +2,14 @@
 // made by tests/make_reference.R). Open tests/test.html through a local web server.
 
 import { readWav } from "../js/wav.js";
+import { Recorder, encodeWav24 } from "../js/recorder.js";
 import { nearestSmooth, framePower, impactPower, modeDamping, ringingStrings, bandPower, bandShares,
   smoothOctave, approx, summariseGroups } from "../js/dsp.js";
 import { pitchTrack, pitchOffset, pitchExtent, noteLevels } from "../js/pitch.js";
 import { errMult } from "../js/stats.js";
 import { pretty, noteName, seriesCols } from "../js/format.js";
 import { defaultGroup, suggestType, parseCalibration, calibrationDb, processSpectra } from "../js/analysis.js";
-import { B12, BAND_SETS, REGIONS, F_MIN, F_MAX, REF_FS } from "../js/config.js";
+import { B12, BAND_SETS, DAMPING_RANGES, F_MIN, F_MAX, REF_FS } from "../js/config.js";
 
 const out = document.getElementById("out");
 let pass = 0, fail = 0;
@@ -65,7 +66,7 @@ async function run() {
         pow = fp.pow;
         const f = Float64Array.from(pow, (_, k) => k * w.fs / nfft);
         for (const d of r.damping) {
-          const reg = REGIONS.find((x) => x.label === d.mode);
+          const reg = DAMPING_RANGES[d.mode];      // must match the R app's regions_cfg
           const j = modeDamping(f, pow, w.fs / nfft, reg.xmin, reg.xmax, -40);
           check(`damping ${d.mode}: f0 ${j.f0.toFixed(2)} Q ${j.Q.toFixed(2)} "${j.note}"`,
             j.note === d.note && maxDiff([j.f0, j.Q], [d.f0, d.Q], true) < 1e-8, `R f0 ${d.f0} Q ${d.Q} "${d.note}"`);
@@ -188,6 +189,52 @@ async function run() {
   const dev = calibrationDb(cal, pu.grid), shift = Array.from(pu.mat[0], (v, i) => v - pu0.mat[0][i]);
   check(`mic calibration: curve shifts by minus the deviation (${Math.min(...shift).toFixed(2)}..${Math.max(...shift).toFixed(2)} dB)`,
     by === 3 && pu.grid[0] === 180 && maxDiff(shift, Array.from(dev, (d) => -d)) < 1e-9, `max ${maxDiff(shift, Array.from(dev, (d) => -d))}`);
+
+  // ---- recording: the count-in, clipping and size limit, and the 24-bit WAV it writes.
+  // The audio graph needs a microphone, so the block handler is driven directly.
+  log("\n== recording");
+  const block = (n, amp) => Float32Array.from({ length: n }, (_, i) => amp * Math.sin((2 * Math.PI * 440 * i) / 48000));
+  const levels = [];
+  const r = new Recorder({ maxSamples: 4096 * 3, armed: true, onLevel: (p, c) => levels.push([p, c]), onFull: () => { r.full = (r.full || 0) + 1; } });
+  r.fs = 48000;
+  r.onChunk(block(4096, 0.5), 0.5);
+  r.onChunk(block(4096, 1), 1);                       // a clap while counting in
+  check(`count-in: ${levels.length} levels metered, nothing kept`, levels.length === 2 && r.samples === 0 &&
+    r.chunks.length === 0 && r.peak === 0 && !r.clipped && !r.full, `${r.samples} samples, peak ${r.peak}`);
+  check("count-in: a full-scale level is still shown as clipping", levels[1][1] === true && levels[0][1] === false);
+  r.go();
+  check("go(): the recording starts", !r.armed && r.samples === 0 && r.peak === 0 && !r.clipped);
+  // go() also clears anything already taken, so a count-in can never leak into the take
+  const r2 = new Recorder({ maxSamples: 1e9 });
+  r2.onChunk(block(4096, 1), 1);
+  check("a recorder that is not armed keeps what it is sent", r2.samples === 4096 && r2.chunks.length === 1 && r2.clipped === true);
+  r2.go();
+  check("go(): whatever was taken beforehand is dropped", r2.samples === 0 && r2.chunks.length === 0 && r2.peak === 0 && !r2.clipped);
+  r.onChunk(block(4096, 0.25), 0.25);
+  r.onChunk(block(4096, 0.5), 0.5);
+  check(`recording: ${r.samples} samples kept, peak ${r.peak}`, r.samples === 8192 && r.chunks.length === 2 && r.peak === 0.5 && !r.clipped && !r.full);
+  r.onChunk(block(4096, 1), 1);                       // reaches both full scale and the limit
+  check("recording: clipping latches and the size limit calls onFull once", r.clipped === true && r.full === 1 &&
+    levels[levels.length - 1][1] === true, `full ${r.full}`);
+  r.onChunk(block(4096, 0.1), 0.1);
+  check(`over the limit: ${r.samples} samples held, stop() truncates to maxSamples`, r.samples === 16384);
+  const got = r.stop();
+  check(`stop(): ${got.x.length} samples, fs ${got.fs}, peak ${got.peak}, clipped ${got.clipped}`,
+    got.x.length === 4096 * 3 && got.fs === 48000 && got.peak === 1 && got.clipped === true);
+  r.onChunk(block(4096, 0.5), 0.5);                   // a late block from the worklet
+  check("stop(): nothing more is taken afterwards", r.samples === 16384 && r.chunks.length === 0);
+  // the encoder writes a file the app's own reader accepts, to 24-bit accuracy
+  const src = block(2000, 0.8);
+  const wavBuf = encodeWav24(src, 44100);
+  const back = readWav(wavBuf);
+  const srcMean = src.reduce((a, v) => a + v, 0) / src.length;   // readWav removes DC, so compare mean-free
+  check(`24-bit WAV: ${back.x.length} samples, ${back.fs} Hz, ${back.channels} channel, ${back.bits}-bit PCM`,
+    back.x.length === 2000 && back.fs === 44100 && back.channels === 1 && back.bits === 24 && back.float === false &&
+    wavBuf.byteLength === 44 + 2000 * 3);
+  near("24-bit WAV: samples survive the round trip", Array.from(back.x), Array.from(src, (v) => v - srcMean), 2 / 8388607);
+  const loud = readWav(encodeWav24(Float32Array.from([0, 1, -1, 0.5, 2, 0]), 48000));
+  check(`24-bit WAV: out-of-range samples clamp and are marked clipped (${Array.from(loud.clip)})`,
+    loud.clip.length === 3 && loud.clip[0] === 1 && loud.clip[1] === 2 && loud.clip[2] === 4);
 
   log(`\nDONE ${pass} passed, ${fail} failed`);
   document.title = `DONE ${pass}/${fail}`;

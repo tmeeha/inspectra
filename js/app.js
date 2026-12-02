@@ -355,11 +355,15 @@ function updateAB() {
 // ---- Recording from a microphone ---------------------------------------------------
 // A recording becomes a 24-bit WAV and joins the open files like any other file. The first
 // recording opens a new set (like opening files); later ones are added to the current set.
+// Returns whether the recording was taken, so the caller can keep offering a rejected one
 async function addRecording(buf, name) {
-  if (!S.files.length) return loadFiles([{ name, size: buf.byteLength, buf, recorded: true }], false, { recType: S.rec_type });
-  if (S.files.length >= MAX_FILES) { toast(`No more than ${MAX_FILES} files can be open at once.`, "error"); return; }
+  if (!S.files.length) {
+    await loadFiles([{ name, size: buf.byteLength, buf, recorded: true }], false, { recType: S.rec_type });
+    return S.files.some((f) => f.name === name);
+  }
+  if (S.files.length >= MAX_FILES) { toast(`No more than ${MAX_FILES} files can be open at once.`, "error"); return false; }
   if (S.files.reduce((t, f) => t + f.size, buf.byteLength) > MAX_TOTAL_MB * MB) {
-    toast(`The open files together may be no larger than ${MAX_TOTAL_MB} MB.`, "error"); return;
+    toast(`The open files together may be no larger than ${MAX_TOTAL_MB} MB.`, "error"); return false;
   }
   stopPlayback();
   S.files.push({ name, origName: name, size: buf.byteLength, audio: readWav(buf), error: null, track: null, recorded: true,
@@ -369,6 +373,7 @@ async function addRecording(buf, name) {
   renderFileList();
   renderGroupInputs();
   refresh();
+  return true;
 }
 
 const lsGet = (k) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } };
@@ -386,16 +391,32 @@ async function fillMics() {
   sel.value = mics.some((m) => m.id === want) ? want : "";
 }
 
+// idle -> count (count-in, microphone live but nothing kept) -> rec -> review (keep, redo or discard) -> idle
 let rec = null, recStarting = false, recTimer = null, recPeak = 0;
+let recState = "idle", countTimer = null, countLeft = 0, pending = null;
+const COUNT_SECS = 5;                    // count-in before a recording starts
 const dbfs = (a) => (a > 0 ? 20 * Math.log10(a) : -Infinity);
+// Test seam (see window.__app.rec at the end of this file): tests/e2e.js puts in a fake
+// recorder and a shorter count-in to drive the flow without a microphone. The app itself
+// never changes these.
+let RecorderImpl = Recorder, countSecs = COUNT_SECS;
 
-function recUi(on) {
+function recUi(st) {
+  recState = st;
+  const live = st === "count" || st === "rec";
   const b = $("#rec-btn");
-  b.textContent = on ? "■ Stop" : "● Record";
-  b.classList.toggle("recording", on);
-  $("#rec-live").hidden = !on;
-  $("#rec-name").disabled = on; $("#rec-device").disabled = on;
-  if (!on) { clearInterval(recTimer); $("#rec-bar").style.width = "0"; $("#rec-meter").classList.remove("clip"); }
+  b.hidden = st === "review";
+  b.textContent = st === "rec" ? "■ Stop" : st === "count" ? "✕ Cancel" : "● Record";
+  b.classList.toggle("recording", st === "rec");
+  b.classList.toggle("counting", st === "count");
+  $("#rec-live").hidden = !live;
+  $("#rec-review").hidden = st !== "review";
+  $("#rec-name").disabled = live; $("#rec-device").disabled = live;
+  if (!live) {
+    clearInterval(recTimer); recTimer = null;
+    $("#rec-bar").style.width = "0"; $("#rec-meter").classList.remove("clip");
+  }
+  if (st !== "count") { clearInterval(countTimer); countTimer = null; }
 }
 
 function recLevel(peak, clipped) {
@@ -411,12 +432,25 @@ function micError(e) {
   return "The microphone could not be started: " + (e?.message || e);
 }
 
+// The name the next kept recording would get: the chosen label with the first free replicate number
+function nextRecName() {
+  const label = ($("#rec-name").value.trim().replace(/\.wav$/i, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "")) || "recording";
+  const taken = new Set(S.files.map((f) => f.name));
+  let k = 1;
+  while (taken.has(`${label}_${k}.wav`)) k++;
+  return `${label}_${k}.wav`;
+}
+
+// Opens the microphone, then counts in for COUNT_SECS seconds before anything is kept, so
+// there is time to pick up the instrument and to check the level on the meter.
 async function startRecording() {
   recStarting = true; $("#rec-btn").disabled = true;
   stopPlayback();
-  const r = new Recorder({
+  dropPending();
+  const r = new RecorderImpl({
     maxSamples: Math.floor((MAX_FILE_MB * MB - 44) / 3),
     onLevel: recLevel,
+    armed: true,
     onFull: () => { toast(`Recording stopped at the ${MAX_FILE_MB} MB file limit.`, "warning"); finishRecording(); },
   });
   try {
@@ -424,35 +458,94 @@ async function startRecording() {
     rec = r; recPeak = 0;
     fillMics();                                  // names are available now that permission was given
     if (r.fellBack) toast("The selected microphone is not available; using the system default.", "warning");
-    recUi(true); recLevel(0, false);
-    const t0 = Date.now();
-    recTimer = setInterval(() => {
-      const s = Math.floor(rec ? rec.samples / rec.fs : (Date.now() - t0) / 1000);
-      $("#rec-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    }, 250);
-    $("#rec-time").textContent = "0:00";
+    recUi("count"); recLevel(0, false);
+    countLeft = countSecs;
+    showCount();
+    countTimer = setInterval(() => {
+      if (--countLeft > 0) { showCount(); return; }
+      clearInterval(countTimer); countTimer = null;
+      beginCapture();
+    }, 1000);
     if (info.processing) toast("This browser did not switch off the microphone's automatic processing (echo cancellation, noise suppression or gain control), which can change the spectrum.", "warning", 12);
   } catch (e) {
+    rec = null;
+    recUi("idle");
     toast(micError(e), "error");
   } finally {
     recStarting = false; $("#rec-btn").disabled = false;
   }
 }
 
+// The level meter runs through the count-in, so the peak readout is left to recLevel
+function showCount() {
+  $("#rec-time").textContent = `starts in ${countLeft}…`;
+}
+
+// The count-in has run out: from here the samples are kept
+function beginCapture() {
+  if (!rec) return;
+  rec.go();
+  recPeak = 0;
+  recUi("rec"); recLevel(0, false);
+  $("#rec-time").textContent = "0:00";
+  recTimer = setInterval(() => {
+    const s = rec ? Math.floor(rec.samples / rec.fs) : 0;
+    $("#rec-time").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 250);
+}
+
+function cancelCountdown() {
+  rec?.cancel(); rec = null;
+  recUi("idle");
+  toast("Count-in cancelled; nothing was recorded.", "message", 4);
+}
+
+// Stops the recording and offers it for review; nothing is analysed until it is kept
 async function finishRecording() {
   if (!rec) return;
   const r = rec; rec = null;
-  recUi(false);
+  recUi("idle");
   const { x, fs, peak, clipped } = r.stop();
   if (x.length < fs * 0.5) { toast("That recording was too short to keep.", "warning"); return; }
-  const label = ($("#rec-name").value.trim().replace(/\.wav$/i, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "")) || "recording";
-  const taken = new Set(S.files.map((f) => f.name));
-  let k = 1;
-  while (taken.has(`${label}_${k}.wav`)) k++;
-  await addRecording(encodeWav24(x, fs), `${label}_${k}.wav`);
-  toast(`Recorded ${label}_${k}.wav: ${(x.length / fs).toFixed(1)} s, peak ${dbfs(peak).toFixed(1)} dBFS.` +
-    (clipped ? " The signal clipped; lower the input level in your system's sound settings and record again." : ""),
-    clipped ? "warning" : "message");
+  const buf = encodeWav24(x, fs);
+  pending = { buf, secs: x.length / fs, peak, clipped, url: URL.createObjectURL(new Blob([buf], { type: "audio/wav" })) };
+  showReviewInfo();
+  $("#rec-play").innerHTML = PLAY_SVG; $("#rec-play").title = "Play";
+  recUi("review");
+}
+
+// What the take under review is, and what it would be called if kept
+function showReviewInfo() {
+  if (!pending) return;
+  $("#rec-review-info").textContent =
+    `${nextRecName()} — ${pending.secs.toFixed(1)} s, peak ${dbfs(pending.peak).toFixed(1)} dBFS.` +
+    (pending.clipped
+      ? " The signal clipped; lower the input level in your system's sound settings and record again."
+      : " Listen to it, then keep it or record again.");
+  $("#rec-review-info").classList.toggle("warn", pending.clipped);
+}
+
+// Throws away a recording waiting for review
+function dropPending() {
+  if (!pending) return;
+  if (playingBtn === $("#rec-play")) stopPlayback();
+  URL.revokeObjectURL(pending.url);
+  pending = null;
+}
+
+async function keepRecording() {
+  if (!pending) return;
+  const p = pending, name = nextRecName();
+  if (playingBtn === $("#rec-play")) stopPlayback();
+  $("#rec-keep").disabled = true;
+  const ok = await addRecording(p.buf, name);     // false if the file limits reject it
+  $("#rec-keep").disabled = false;
+  if (!ok) return;                                // the take stays under review, to keep once there is room
+  dropPending();                                  // addRecording made its own object URL
+  recUi("idle");
+  toast(`Recorded ${name}: ${p.secs.toFixed(1)} s, peak ${dbfs(p.peak).toFixed(1)} dBFS.` +
+    (p.clipped ? " The signal clipped; lower the input level in your system's sound settings and record again." : ""),
+    p.clipped ? "warning" : "message");
 }
 
 function bindRecorder() {
@@ -463,13 +556,33 @@ function bindRecorder() {
     return;
   }
   box.querySelector("#rec-help").textContent =
-    "Recordings join the open files. Name them like violin6_before_glissando to get the recording type and replicate groups (_1, _2, …) set automatically. Set the input level in your system's sound settings.";
+    `Press Record, wait out the ${COUNT_SECS}-second count-in, then play. Recordings are kept only after you have listened to them, ` +
+    "and join the open files. Name them like violin6_before_glissando to get the recording type and replicate groups (_1, _2, …) set automatically. " +
+    "Set the input level in your system's sound settings.";
   $("#rec-name").value = lsGet("rec_name") || "recording";
   $("#rec-name").addEventListener("change", () => lsSet("rec_name", $("#rec-name").value));
+  $("#rec-name").addEventListener("input", () => { if (recState === "review") showReviewInfo(); });
   $("#rec-device").addEventListener("change", () => lsSet("rec_device", $("#rec-device").value));
   fillMics();
   navigator.mediaDevices.addEventListener?.("devicechange", () => { if (!rec) fillMics(); });
-  $("#rec-btn").addEventListener("click", () => { if (recStarting) return; rec ? finishRecording() : startRecording(); });
+  $("#rec-btn").addEventListener("click", () => {
+    if (recStarting) return;
+    if (recState === "count") return cancelCountdown();
+    if (recState === "rec") return finishRecording();
+    startRecording();
+  });
+  // Review: play the take back through the shared player, then keep it, redo it or drop it
+  $("#rec-play").addEventListener("click", () => {
+    const btn = $("#rec-play"), same = playingBtn === btn;
+    stopPlayback();
+    if (same || !pending) return;
+    playingBtn = btn; showPlaying(btn, true);
+    player.src = pending.url;
+    player.play().catch((err) => { if (playingBtn === btn && err.name !== "AbortError") stopPlayback(); });
+  });
+  $("#rec-keep").addEventListener("click", keepRecording);
+  $("#rec-again").addEventListener("click", () => { dropPending(); recUi("idle"); startRecording(); });
+  $("#rec-discard").addEventListener("click", () => { dropPending(); recUi("idle"); toast("Recording discarded.", "message", 4); });
 }
 
 // ---- Busy indicator ---------------------------------------------------------------
@@ -896,17 +1009,8 @@ function init() {
     if (files && files.length) await loadFiles(fileItems(files));
     e.target.value = "";
   });
-  const dz = $("#dropzone");
-  const over = (on) => (e) => { e.preventDefault(); dz.classList.toggle("over", on); };
-  dz.addEventListener("dragenter", over(true));
-  dz.addEventListener("dragover", over(true));
-  dz.addEventListener("dragleave", over(false));
-  dz.addEventListener("drop", async (e) => {
-    over(false)(e);
-    e.stopPropagation();          // the page-wide handler below would load them again
-    if (e.dataTransfer.files.length) await loadFiles(fileItems(e.dataTransfer.files));
-  });
-  // dropping anywhere on the page opens the files too, instead of navigating away
+  $("#file-btn").addEventListener("click", () => $("#file-input").click());
+  // dropping anywhere on the page opens the files, instead of navigating away
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", async (e) => {
     e.preventDefault();
@@ -945,4 +1049,8 @@ function init() {
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 // for tests (tests/e2e.html)
-window.__app = { S, refresh, loadExample, loadFiles, addRecording, loadCalibration, csvFile, chartFile, last: () => last, gen: () => gen };
+window.__app = { S, refresh, loadExample, loadFiles, addRecording, loadCalibration, csvFile, chartFile, last: () => last, gen: () => gen,
+  // for tests/e2e.js: read the recording state, and stand in for the microphone
+  rec: { state: () => recState, pending: () => pending, countSecs: () => countSecs,
+    setRecorder: (C) => { RecorderImpl = C || Recorder; },
+    setCountSecs: (n) => { countSecs = Number.isFinite(n) ? n : COUNT_SECS; } } };

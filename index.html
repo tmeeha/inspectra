@@ -26,16 +26,9 @@
 
   <main id="page-analyzer" class="layout" role="tabpanel" aria-labelledby="tab-analyzer">
     <aside class="sidebar">
-      <!-- Recordings: files, examples and recording type -->
+      <!-- Recordings: microphone, existing files, examples and recording type -->
       <section class="card">
         <h2 class="card-title">Recordings</h2>
-        <label class="dropzone" id="dropzone">
-          <input type="file" id="file-input" accept=".wav,audio/wav,audio/x-wav,audio/wave" multiple>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span class="dz-title">Open violin WAV files</span>
-          <span class="dz-sub">Drop files here or click to choose. Ctrl/Shift selects several.</span>
-        </label>
-        <p class="examples">Or try an example: <a href="#" data-example="glis">glissandi, before vs after</a> · <a href="#" data-example="impact">bridge taps</a></p>
         <div class="field" id="rec-box">
           <span class="label">Record from a microphone</span>
           <div class="buttons rec-row">
@@ -47,8 +40,29 @@
             <div class="meter" id="rec-meter"><div id="rec-bar"></div></div>
             <div class="rec-info"><span id="rec-time">0:00</span><span id="rec-peak"></span></div>
           </div>
+          <div id="rec-review" class="rec-review" hidden>
+            <p class="help" id="rec-review-info"></p>
+            <div class="buttons rec-review-row">
+              <button type="button" class="play-btn" id="rec-play" title="Play" aria-label="Play the new recording"></button>
+              <button type="button" class="btn btn-sm" id="rec-keep">Keep</button>
+              <button type="button" class="btn btn-sm" id="rec-again">Record again</button>
+              <button type="button" class="btn btn-sm" id="rec-discard">Discard</button>
+            </div>
+          </div>
           <p class="help" id="rec-help"></p>
         </div>
+        <div class="field">
+          <span class="label">Open recordings you already have</span>
+          <div class="buttons">
+            <button type="button" class="btn btn-sm" id="file-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Open WAV files…
+            </button>
+          </div>
+          <input type="file" id="file-input" accept=".wav,audio/wav,audio/x-wav,audio/wave" multiple hidden>
+          <p class="help">Ctrl/Shift selects several. Files can also be dropped anywhere on this page.</p>
+        </div>
+        <p class="examples">Or try an example: <a href="#" data-example="glis">glissandi, before vs after</a> · <a href="#" data-example="impact">bridge taps</a></p>
         <div class="field">
           <span class="label">Recording type</span>
           <div class="segmented" data-name="rec_type">
@@ -203,7 +217,7 @@
       <div class="plot-card">
         <div id="welcome" class="welcome">
           <h2>Compare the sound of violins</h2>
-          <p>Open WAV recordings of bowed glissandi, scales or musical passages, or of bridge taps, to see their long-time-average spectra, band levels, note levels and tap-tone damping. Repeated takes are grouped automatically from the file names, so you can compare instruments or before and after an adjustment.</p>
+          <p>Record bowed glissandi, scales or musical passages, or bridge taps, straight from a microphone, or open WAV files you already have, to see their long-time-average spectra, band levels, note levels and tap-tone damping. Repeated takes are grouped automatically from the file names, so you can compare instruments or before and after an adjustment.</p>
           <p>No recordings yet? Load an example: <a href="#" data-example="glis">glissandi, before vs after</a> or <a href="#" data-example="impact">bridge taps</a>. The <a href="#" id="welcome-readme">Read Me</a> explains how to make good recordings.</p>
         </div>
         <div id="plot-wrap" class="plot-wrap" hidden>

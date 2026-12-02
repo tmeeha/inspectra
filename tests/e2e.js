@@ -146,6 +146,11 @@ async function run() {
     tnote.innerHTML.includes("Pitch offset") && tnote.innerHTML.includes("differ in average pitch"), tnote.textContent.slice(0, 120));
   check("scales: note-level view titled Note Levels", doc.getElementById("plot").layout.title.text.includes("Note Levels"));
 
+  // ---- recording from a microphone: count-in, review, keep / redo / discard.
+  // A stand-in recorder replaces the microphone, and the count-in is shortened to 1 s.
+  log("");
+  await recordingTests();                              // leaves the glissando set plus two recordings
+
   // ---- taps example
   await app.loadExample("impact");
   await app.refresh();
@@ -172,6 +177,146 @@ async function run() {
   check("damping table: 3 columns per mode, group mean row",
     tbl && tbl.querySelectorAll("thead tr:nth-child(2) th").length === 9 && !!tbl.querySelector(".mean-row"),
     tbl ? tbl.textContent.slice(0, 200) : "no table");
+  async function recordingTests() {
+    // the app only offers recording in a secure context, so the tests need one too
+    if (!(w.isSecureContext && w.navigator.mediaDevices?.getUserMedia && w.AudioWorklet)) {
+      log("recording tests skipped: serve the tests from http://localhost or https (recording needs a secure context)");
+      return;
+    }
+    const helpText = doc.getElementById("rec-help").textContent;
+    check("record help mentions the count-in and the listen-back", /5-second count-in/.test(helpText) &&
+      /kept only after you have listened/.test(helpText), helpText.slice(0, 80));
+
+    class FakeRecorder {
+      constructor(o) { Object.assign(this, o, { chunks: [], samples: 0, peak: 0, clipped: false, fs: 48000 }); FakeRecorder.last = this; }
+      async start() { this.live = true; return { processing: false, label: "Stand-in microphone" }; }
+      go() { this.armed = false; this.samples = 0; this.peak = 0; this.clipped = false; }
+      cancel() { this.live = false; this.cancelled = true; }
+      stop() { this.live = false; return { x: this.take ?? new Float32Array(0), fs: this.fs, peak: this.peak, clipped: this.clipped }; }
+      // played into the app as if the worklet had sent it
+      play(secs, peak = 0.5) {
+        this.take = Float32Array.from({ length: Math.round(secs * this.fs) }, (_, i) => peak * Math.sin((2 * Math.PI * 220 * i) / this.fs));
+        this.samples = this.take.length; this.peak = peak; this.clipped = peak >= 0.999;
+        this.onLevel?.(peak, this.clipped);
+      }
+    }
+    app.rec.setRecorder(FakeRecorder);
+    app.rec.setCountSecs(1);
+    const btn = doc.getElementById("rec-btn"), nameBox = doc.getElementById("rec-name");
+    const reviewInfo = () => doc.getElementById("rec-review-info").textContent;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const untilState = async (s) => { for (let i = 0; i < 100 && app.rec.state() !== s; i++) await wait(50); return app.rec.state(); };
+
+    await app.loadExample("glis");                       // record into an open set of 4 files
+    await app.refresh();
+    const nFiles = S.files.length;
+    nameBox.value = "violin9_after_glissando";
+
+    // count-in: the microphone is open and metered, but nothing is kept yet
+    btn.click();
+    check(`count-in starts (state ${await untilState("count")})`, app.rec.state() === "count");
+    check("count-in: button offers Cancel, meter shown, name and device locked",
+      /Cancel/.test(btn.textContent) && !doc.getElementById("rec-live").hidden && doc.getElementById("rec-review").hidden &&
+      nameBox.disabled && doc.getElementById("rec-device").disabled, btn.textContent);
+    check("count-in: the remaining seconds are shown", /starts in \d/.test(doc.getElementById("rec-time").textContent),
+      doc.getElementById("rec-time").textContent);
+    check("count-in: the stand-in recorder was armed, so nothing is kept", FakeRecorder.last.armed === true);
+    btn.click();
+    check("count-in cancelled: back to idle, microphone released, no file added",
+      app.rec.state() === "idle" && FakeRecorder.last.cancelled === true && S.files.length === nFiles &&
+      /Record/.test(btn.textContent) && doc.getElementById("rec-live").hidden);
+
+    // a full take: count in, play, stop, and review it before anything is analysed
+    btn.click();
+    await untilState("rec");
+    check(`count-in ends and recording starts (state ${app.rec.state()})`, app.rec.state() === "rec" &&
+      FakeRecorder.last.armed === false && /Stop/.test(btn.textContent) && btn.classList.contains("recording"));
+    FakeRecorder.last.play(3.5, 0.5);
+    btn.click();
+    await untilState("review");
+    check(`stop offers the take for review (state ${app.rec.state()})`, app.rec.state() === "review" &&
+      !doc.getElementById("rec-review").hidden && btn.hidden && !!app.rec.pending());
+    check(`review shows name, length and peak: "${reviewInfo().slice(0, 60)}…"`,
+      /violin9_after_glissando_1\.wav/.test(reviewInfo()) && /3\.5 s/.test(reviewInfo()) && /-6\.0 dBFS/.test(reviewInfo().replace("−", "-")),
+      reviewInfo());
+    check("review: nothing is added to the files until it is kept", S.files.length === nFiles);
+    nameBox.value = "violin9_before_glissando";
+    nameBox.dispatchEvent(new w.Event("input", { bubbles: true }));
+    check("review: renaming updates the file name on offer", /violin9_before_glissando_1\.wav/.test(reviewInfo()), reviewInfo());
+    // the take can be listened to: the cued blob is a real 24-bit WAV of the right length
+    doc.getElementById("rec-play").click();              // autoplay may be blocked; the state must survive either way
+    const cued = await (await w.fetch(app.rec.pending().url)).arrayBuffer();
+    const head = String.fromCharCode(...new Uint8Array(cued, 0, 4));
+    check(`review: the play button cues a ${(cued.byteLength / 1024).toFixed(0)} kB WAV, review still open`,
+      head === "RIFF" && cued.byteLength === 44 + 3.5 * 48000 * 3 && app.rec.state() === "review" &&
+      doc.querySelector("#rec-play svg") !== null, `${head} ${cued.byteLength}`);
+
+    // record again throws the take away and counts in afresh
+    doc.getElementById("rec-again").click();
+    check("record again: the take is dropped", app.rec.pending() === null && S.files.length === nFiles);
+    check(`record again: counting in once more (state ${await untilState("count")})`, app.rec.state() === "count");
+    await untilState("rec");
+    FakeRecorder.last.play(2, 0.25);
+    btn.click();
+    await untilState("review");
+    doc.getElementById("rec-discard").click();
+    check("discard: back to idle with nothing kept", app.rec.state() === "idle" && app.rec.pending() === null &&
+      S.files.length === nFiles && /discarded/i.test(doc.getElementById("toasts").textContent));
+
+    // keep: the take joins the open files and is analysed like any other recording
+    btn.click();
+    await untilState("rec");
+    FakeRecorder.last.play(4, 0.5);
+    btn.click();
+    await untilState("review");
+    doc.getElementById("rec-keep").click();
+    for (let i = 0; i < 100 && S.files.length === nFiles; i++) await wait(50);
+    await app.refresh();
+    const kept = S.files[S.files.length - 1];
+    check(`keep: ${kept.name} added (${S.files.length} files), marked as recorded, 24-bit WAV at 48 kHz`,
+      S.files.length === nFiles + 1 && kept.name === "violin9_before_glissando_1.wav" && kept.recorded === true &&
+      kept.audio.fs === 48000 && kept.audio.bits === 24 && kept.audio.x.length === 4 * 48000, `${kept.name} ${kept.audio?.fs}`);
+    check("keep: the recording has a save button and is analysed with the rest", !msg() && traces() > 0 &&
+      !!app.last()?.a.names.includes(kept.name) && doc.querySelectorAll("#file_toggles .save-btn").length === 1 &&
+      app.rec.state() === "idle", `${msg()} ${traces()} traces, ${app.last()?.a.names.length} active`);
+
+    // a second take with the same name becomes replicate 2 and joins the same group
+    btn.click();
+    await untilState("rec");
+    FakeRecorder.last.play(4, 0.5);
+    btn.click();
+    await untilState("review");
+    check("a second take is offered as replicate 2", /violin9_before_glissando_2\.wav/.test(reviewInfo()), reviewInfo());
+    doc.getElementById("rec-keep").click();
+    for (let i = 0; i < 100 && S.files.length === nFiles + 1; i++) await wait(50);
+    await app.refresh();
+    const groups = app.last()?.a.grp ?? [];
+    const grp = groups.filter((g) => g === "violin9_before_glissando").length;
+    check(`replicate 2 shares replicate 1's group (${grp} files in violin9_before_glissando)`,
+      S.files.length === nFiles + 2 && grp === 2, groups.join(","));
+
+    // a take under half a second is refused outright
+    btn.click();
+    await untilState("rec");
+    FakeRecorder.last.play(0.2, 0.5);
+    btn.click();
+    await wait(200);
+    check("a take under 0.5 s is refused, not offered for review", app.rec.state() === "idle" && app.rec.pending() === null &&
+      S.files.length === nFiles + 2 && /too short/.test(doc.getElementById("toasts").textContent));
+
+    // the size limit stops a recording on its own and still offers it for review
+    btn.click();
+    await untilState("rec");
+    FakeRecorder.last.play(5, 0.5);
+    FakeRecorder.last.onFull();
+    await untilState("review");
+    check("the file-size limit stops the recording and offers it for review",
+      app.rec.state() === "review" && !!app.rec.pending() && /MB file limit/.test(doc.getElementById("toasts").textContent));
+    doc.getElementById("rec-discard").click();
+    app.rec.setRecorder(null); app.rec.setCountSecs();
+    check("the real recorder and count-in are restored", app.rec.countSecs() === 5 && app.rec.state() === "idle");
+  }
+
   frame.style.height = "1400px";
   w.scrollTo(0, doc.getElementById("damping_box").getBoundingClientRect().top + w.scrollY - 300);
 
